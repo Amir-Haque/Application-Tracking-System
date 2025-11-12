@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Job Application Tracker</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+  <h1 class="mb-4">Job Application Tracker</h1>
+
+  <div class="card mb-3 p-3">
+    <form id="addForm" class="row g-2">
+      <div class="col-md-3">
+        <input required id="company" class="form-control" placeholder="Company">
+      </div>
+      <div class="col-md-3">
+        <input required id="position" class="form-control" placeholder="Position">
+      </div>
+      <div class="col-md-2">
+        <input id="appliedDate" type="date" class="form-control">
+      </div>
+      <div class="col-md-2">
+        <select id="status" class="form-select">
+          <option value="APPLIED">Applied</option>
+          <option value="PHONE_SCREEN">Phone Screen</option>
+          <option value="TECH_INTERVIEW">Tech Interview</option>
+          <option value="ONSITE">Onsite</option>
+          <option value="OFFER">Offer</option>
+          <option value="REJECTED">Rejected</option>
+          <option value="WITHDRAWN">Withdrawn</option>
+        </select>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button class="btn btn-primary" type="submit">Add</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="d-flex mb-2">
+    <div class="me-2">
+      <select id="filterStatus" class="form-select">
+        <option value="">All</option>
+        <option value="APPLIED">Applied</option>
+        <option value="PHONE_SCREEN">Phone Screen</option>
+        <option value="TECH_INTERVIEW">Tech Interview</option>
+        <option value="ONSITE">Onsite</option>
+        <option value="OFFER">Offer</option>
+        <option value="REJECTED">Rejected</option>
+      </select>
+    </div>
+    <div class="flex-grow-1">
+      <input id="search" class="form-control" placeholder="Search company or position">
+    </div>
+    <div class="ms-2">
+      <button id="searchBtn" class="btn btn-secondary">Search</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body p-0">
+      <table class="table mb-0" id="appsTable">
+        <thead class="table-light">
+          <tr>
+            <th>Company</th>
+            <th>Position</th>
+            <th>Applied</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const base = '/api/applications';
+
+document.getElementById('addForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    company: document.getElementById('company').value,
+    position: document.getElementById('position').value,
+    appliedDate: document.getElementById('appliedDate').value || null,
+    status: document.getElementById('status').value
+  };
+  await fetch(base, {method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  e.target.reset();
+  load();
+});
+
+document.getElementById('searchBtn').addEventListener('click', load);
+document.getElementById('filterStatus').addEventListener('change', load);
+
+async function load() {
+  const q = document.getElementById('search').value;
+  const status = document.getElementById('filterStatus').value;
+  const params = new URLSearchParams();
+  if (q) params.append('q', q);
+  if (status) params.append('status', status);
+  const res = await fetch(base + (params.toString() ? ('?' + params.toString()) : ''));
+  const list = await res.json();
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  list.forEach(a => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${escapeHtml(a.company)}</td>
+      <td>${escapeHtml(a.position)}</td>
+      <td>${a.appliedDate || ''}</td>
+      <td>${a.status || ''}</td>
+      <td>
+        <button class="btn btn-sm btn-outline-primary me-1" onclick="edit(${a.id})">Edit</button>
+        <button class="btn btn-sm btn-outline-danger me-1" onclick="remove(${a.id})">Delete</button>
+        <div class="btn-group">
+          <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">Status</button>
+          <ul class="dropdown-menu">
+            ${statusOptions(a.id)}
+          </ul>
+        </div>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function statusOptions(id) {
+  const vals = ['APPLIED','PHONE_SCREEN','TECH_INTERVIEW','ONSITE','OFFER','REJECTED','WITHDRAWN'];
+  return vals.map(v => `<li><a class="dropdown-item" href="#" onclick="changeStatus(${id},'${v}')">${v.replaceAll('_',' ')}</a></li>`).join('');
+}
+
+async function changeStatus(id, s) {
+  await fetch(`${base}/${id}/status`, {
+    method: 'PATCH',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({status: s})
+  });
+  load();
+}
+
+async function remove(id) {
+  if (!confirm('Delete this application?')) return;
+  await fetch(`${base}/${id}`, {method: 'DELETE'});
+  load();
+}
+
+async function edit(id) {
+  const res = await fetch(`${base}/${id}`);
+  const a = await res.json();
+  const company = prompt('Company', a.company);
+  if (company === null) return; // cancelled
+  const position = prompt('Position', a.position);
+  if (position === null) return;
+  const appliedDate = prompt('Applied Date (YYYY-MM-DD)', a.appliedDate || '');
+  const notes = prompt('Notes', a.notes || '');
+
+  const body = {
+    company, position, appliedDate: appliedDate || null, notes, status: a.status
+  };
+  await fetch(`${base}/${id}`, {method: 'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  load();
+}
+
+function escapeHtml(s = '') {
+  return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
+
+load();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
